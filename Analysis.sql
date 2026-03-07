@@ -1,0 +1,318 @@
+
+/* 
+
+QUESTION 1: Monthly Revenue Analysis
+
+Business Question:
+How much total revenue did the company generate each month?
+
+Goal:
+- Display revenue in YYYY-MM format
+- Calculate total revenue per month
+- Sort results in chronological order
+
+*/
+select 
+     DATE_FORMAT(PAYMENT_DATE,'%Y-%M') AS MONTH,
+     SUM(AMOUNT) AS TOTAL_REVENUE
+     FROM PAYMENTS 
+     GROUP BY DATE_FORMAT(PAYMENT_DATE,'%Y-%M')
+     ORDER BY MONTH;
+     
+     /* 
+
+QUESTION 2: Monthly Payment Volume
+
+Business Question:
+How many payments were made each month?
+
+Goal:
+- Display month in YYYY-MM format
+- Count total number of payments per month
+- Sort results chronologically
+
+*/
+SELECT 
+   DATE_FORMAT(PAYMENT_DATE,'%Y-%M') AS MONTH,
+   COUNT(PAYMENT_ID) AS TOTAL_PAYMENTS
+   FROM PAYMENTS
+   GROUP BY DATE_FORMAT(PAYMENT_DATE,'%Y-%M')
+   ORDER BY MONTH ;
+   
+   /* 
+QUESTION 3: Monthly Churn Analysis
+
+Business Question:
+How many users cancelled their subscription each month?
+
+Goal:
+- Consider only users with a non-null end_date
+- Extract churn month (YYYY-MM)
+- Count distinct churned users
+- Sort results chronologically
+
+*/
+SELECT 
+   DATE_FORMAT(END_DATE,'%Y-%M') AS CHURN_MONTH,
+   COUNT(DISTINCT USER_ID) AS CHURNED_USERS
+   FROM SUBSCRIPTIONS
+   WHERE END_DATE IS NOT NULL
+   GROUP BY DATE_FORMAT(END_DATE,'%Y-%M')
+   ORDER BY CHURN_MONTH;
+   
+/* 
+
+QUESTION 4: Monthly Churn Rate
+
+Business Question:
+What percentage of users churned each month?
+
+Formula:
+Churn Rate = (Churned Users / Active Users) * 100
+
+Approach:
+1. Calculate total active users per month
+2. Calculate churned users per month
+3. Join both results
+4. Compute churn rate percentage
+
+*/
+
+WITH ACTIVE_USERS AS(
+SELECT 
+DATE_FORMAT(START_DATE,'%Y-%M') AS MONTH,
+COUNT(DISTINCT USER_ID) AS TOTAL_ACTIVE
+FROM SUBSCRIPTIONS
+GROUP BY DATE_FORMAT(START_DATE,'%Y-%M')
+),
+
+CHURNED_USERS AS (
+SELECT 
+DATE_FORMAT(END_DATE,'%Y-%M') AS MONTH,
+COUNT(DISTINCT USER_ID) AS CHURNED_USERS
+FROM SUBSCRIPTIONS
+WHERE END_DATE IS NOT NULL
+GROUP BY DATE_FORMAT(END_DATE,'%Y-%M')
+)
+
+SELECT
+A.MONTH,A.TOTAL_ACTIVE,
+COALESCE(C.CHURNED_USERS,0) AS CHURNED_USERS,
+ROUND(
+(COALESCE(C.CHURNED_USERS,0)/ A.TOTAL_ACTIVE)*100,2) AS CHURN_RATE_PERCENTAGE
+FROM ACTIVE_USERS A
+LEFT JOIN CHURNED_USERS C
+    ON A.MONTH = C.MONTH
+ORDER BY A.MONTH;
+
+/* 
+
+QUESTION: Cohort-Based Retention Analysis
+
+Business Objective:
+Analyze user retention by grouping users based on 
+their signup month (cohort) and tracking how many 
+users remain active in subsequent months.
+
+Approach:
+1. Assign each user to a cohort based on signup_date.
+2. Join subscription activity.
+3. Calculate month_offset using TIMESTAMPDIFF().
+
+
+*/
+
+
+
+
+
+
+WITH USER_COHORT AS(
+SELECT USER_ID,
+SIGNUP_DATE
+from users),
+
+
+ USER_ACTIVITY AS(
+SELECT USER_ID,
+START_DATE
+FROM SUBSCRIPTIONS)
+
+
+select c.user_id,
+
+DATE_FORMAT(c.SIGNUP_DATE,'%y-%m') as cohort_month,
+DATE_FORMAT(a.START_DATE,'%y-%m') AS ACTIVITY_MONTH,
+timestampdiff(month,c.signup_date,a.start_date) as month_offset
+
+from user_cohort c join user_activity a
+on c.user_id=a.user_id;
+
+/* 
+====================================================
+QUESTION: Cohort Retention with Percentage
+----------------------------------------------------
+Business Objective:
+Calculate retention percentage by cohort month and 
+month offset.
+====================================================
+*/
+
+WITH user_cohort AS (
+    SELECT 
+        user_id,
+        signup_date
+    FROM users
+),
+
+user_activity AS (
+    SELECT 
+        user_id,
+        start_date
+    FROM subscriptions
+),
+
+cohort_size AS (
+    SELECT 
+        DATE_FORMAT(signup_date, '%Y-%m') AS cohort_month,
+        COUNT(DISTINCT user_id) AS total_users
+    FROM users
+    GROUP BY DATE_FORMAT(signup_date, '%Y-%m')
+)
+
+SELECT 
+    DATE_FORMAT(c.signup_date, '%Y-%m') AS cohort_month,
+    TIMESTAMPDIFF(MONTH, c.signup_date, a.start_date) AS month_offset,
+    COUNT(DISTINCT c.user_id) AS retained_users,
+    ROUND(
+        (COUNT(DISTINCT c.user_id) / cs.total_users) * 100,2)
+        AS retention_percentage
+FROM user_cohort c
+JOIN user_activity a
+    ON c.user_id = a.user_id
+JOIN cohort_size cs
+    ON DATE_FORMAT(c.signup_date, '%Y-%m') = cs.cohort_month
+GROUP BY 
+    DATE_FORMAT(c.signup_date, '%Y-%m'),
+    TIMESTAMPDIFF(MONTH, c.signup_date, a.start_date),
+    cs.total_users
+ORDER BY 
+    cohort_month,
+    month_offset;
+
+/* 
+
+QUESTION: Monthly Revenue with Running Total
+
+Business Objective:
+Calculate monthly revenue and cumulative (running)
+revenue over time using window functions.
+
+*/
+
+
+WITH MONTHLY_REVENUE AS(
+SELECT DATE_FORMAT(PAYMENT_DATE, '%Y-%m') AS MONTH,
+SUM(AMOUNT) AS MONTHLY_REVENUE
+FROM PAYMENTS
+GROUP BY DATE_FORMAT(PAYMENT_DATE, '%Y-%m')
+)
+SELECT MONTH,MONTHLY_REVENUE,
+SUM(MONTHLY_REVENUE) OVER(ORDER BY MONTH) AS RUNNING_REVENUE
+FROM MONTHLY_REVENUE
+GROUP BY MONTH;
+
+/* 
+
+QUESTION: Customer Lifetime Value (CLV) Ranking
+
+Business Objective:
+Calculate total revenue generated by each user 
+(Customer Lifetime Value) and rank users based on 
+their contribution to revenue.
+
+Approach:
+1. Aggregate total payments per user.
+2. Use a window function to rank users by revenue.
+
+*/
+
+with user_revenue as(
+select 
+user_id,sum(amount) as lifetime_value
+from payments
+group by user_id)
+
+select  user_id,lifetime_value,
+rank() over(order by lifetime_value desc) as revenue_rank
+from user_revenue;
+
+/* 
+
+QUESTION: Revenue Contribution Percentage
+
+Business Objective:
+Calculate each user's contribution to total company
+revenue as a percentage.
+
+*/
+
+with user_revenue as(
+select 
+user_id,sum(amount) as lifetime_value
+from payments
+group by user_id)
+
+select  user_id,lifetime_value,
+sum(lifetime_value) over() as total_revenue,
+ROUND( (lifetime_value / SUM(lifetime_value) OVER ()) * 100, 2 ) as revenue_percentage
+from user_revenue
+ORDER BY revenue_percentage DESC;
+
+
+/* 
+
+QUESTION: Pareto Revenue Analysis (80-20 Rule)
+
+Business Objective:
+Identify revenue concentration by calculating:
+1. User lifetime value
+2. Revenue rank
+3. Revenue percentage contribution
+4. Cumulative revenue percentage
+
+*/
+
+WITH user_revenue AS (
+    SELECT 
+        user_id,
+        SUM(amount) AS lifetime_value
+    FROM payments
+    GROUP BY user_id
+)
+
+SELECT
+    user_id,
+    lifetime_value,
+
+    
+    RANK() OVER (ORDER BY lifetime_value DESC) AS revenue_rank,
+
+  
+    ROUND(
+        (lifetime_value / SUM(lifetime_value) OVER ()) * 100,
+        2
+    ) AS revenue_percentage,
+
+
+    ROUND(
+        (
+            SUM(lifetime_value) OVER (ORDER BY lifetime_value DESC)
+            /
+            SUM(lifetime_value) OVER ()
+        ) * 100,
+        2
+    ) AS cumulative_percentage
+
+FROM user_revenue
+ORDER BY lifetime_value DESC;
